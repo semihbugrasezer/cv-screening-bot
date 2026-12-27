@@ -1,5 +1,5 @@
 [project]
-name = "sisoft-project"
+name = "cv-screening-bot"
 version = "0.1.0"
 description = "Bağlamı koruyan sohbet ve dinamik kriterlere göre LLM destekli CV analizi yapan Telegram botu"
 readme = "README.md"

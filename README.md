@@ -1,142 +1,101 @@
-# Yapay Zeka Destekli Telegram İK ve Sohbet Botu
+# CV Screening Bot
 
-[![CI](https://github.com/semihbugrasezer/sisoft-project/actions/workflows/ci.yml/badge.svg)](https://github.com/semihbugrasezer/sisoft-project/actions/workflows/ci.yml)
+[![CI](https://github.com/semihbugrasezer/cv-screening-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/semihbugrasezer/cv-screening-bot/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.13%20%7C%203.14-blue)
 
-Bağlamı koruyan günlük sohbet ile serbest metinden tanımlanan kriterlere göre CV
-analizini tek bir asenkron Telegram botunda birleştirir. PDF'ler önce doğrulanır,
-ardından ortak `CandidateProfile` JSON şemasına çıkarılır; tekli analiz Markdown,
-2–5 CV'lik toplu analiz ise Top-3 JSON üretir.
+A Telegram bot that screens CVs against criteria written in plain language, using a local LLM. Every non-trivial score must point to a quote that really exists in the CV; averages and rankings are computed in code, not by the model.
 
-## Özellikler
+**English** · [Türkçe](README.tr.md)
 
-- SQLite geçmişi ve rolling summary ile bağlamlı günlük sohbet
-- Komut zorunluluğu olmadan serbest metinden dinamik değerlendirme kriterleri
-- Bozuk, şifreli, sayfasız ve metinsiz PDF'leri LLM'den önce reddetme
-- Exact-source span, semantic verifier ve backend-owned ID içeren criterion evidence ledger
-- Güçlü/zayıf yönler ve gelişim tavsiyeleri içeren tekli Markdown raporu
-- En fazla 5 CV için backend'de deterministik ortalama ve Top-3 JSON
-- Telegram update'lerini bloklamayan async I/O ve paralel PDF doğrulama
-- Ollama ile native; LM Studio ve vLLM ile OpenAI-uyumlu LLM adaptörü
+> Built as a technical assignment and kept as a demo. The bot's replies and the detailed documents in `docs/` are in Turkish.
 
-PDF'deki her gereksinimin kod ve test karşılığı
-[izlenebilirlik matrisinde](docs/REQUIREMENTS_TRACEABILITY.md) bulunur.
+## What it does
 
-## Mimari
+- **Criteria in free text:** "Evaluate for React experience, clean code and remote work" becomes a structured list. No fixed form, no command needed.
+- **One CV:** a Markdown report with scores, strengths, weaknesses and recommendations.
+- **Two to five CVs:** a Top-3 ranking as schema-validated JSON.
+- **Everyday chat:** conversation history in SQLite with a rolling summary.
+- **Bad files stop early:** corrupted, encrypted, empty and image-only PDFs are rejected before any model call.
+
+## How a score is made
 
 ```mermaid
 flowchart LR
-    TG[Telegram] --> P[Presentation]
-    P --> A[Application Services]
-    A --> D[Domain]
-    A --> PDF[PyMuPDF]
-    A --> DB[(SQLite)]
-    A --> PORT[LLMPort]
-    PORT --> O[Ollama]
-    PORT --> C[LM Studio / vLLM]
+    PDF[PDF] --> T[Text<br/>PyMuPDF]
+    C[Criteria in<br/>free text] --> X
+    T --> X[LLM: extract profile<br/>and quote drafts]
+    X --> G[Code: keep only quotes<br/>found in the source]
+    G --> V[LLM: does the quote support<br/>the criterion?]
+    V --> E[LLM: score, citing<br/>evidence IDs only]
+    E --> S[Code: check IDs,<br/>average, rank]
+    S --> R[Report or Top-3 JSON]
 ```
 
-Ham PDF evaluator'a veya final skor guard'ına verilmez. Criterion-aware extraction
-alıntı taslaklarını ortak JSON'a taşır; Python kaynak span'ını ve evidence ID'yi
-üretir, tek batch verifier ilişkiyi sınıflandırır. Evaluator yalnız doğrulanmış ID'leri
-seçebilir. Ortalama ve sıralama backend'de deterministik uygulanır.
-Katmanlar, async çalışma modeli ve karar gerekçeleri için
-[Mimari](docs/ARCHITECTURE.md) belgesine bakın.
+The model is treated as an unreliable dependency:
 
-## Proje Yapısı
+- **Quotes are checked in code.** A quote is accepted only if it matches the source text, ignoring line-break whitespace. The code, not the model, assigns evidence IDs.
+- **Unsupported scores become 0.** A score of 20 or more needs at least one verified supporting quote for the same criterion.
+- **The scoring step never sees the raw CV,** only the validated JSON. This limits what instructions hidden in a CV can influence.
+- **Output is schema-constrained** with Pydantic, with one repair attempt and then a controlled error.
 
-```text
-app/
-├── domain/                 Şemalar, hatalar, LLM portu ve skorlama
-├── application/            Sohbet, kriter ve CV use-case'leri
-├── infrastructure/         LLM, PDF ve SQLite adaptörleri
-└── presentation/telegram/  Router, handler ve formatter
-docs/                       Mimari, LLM hattı ve doğrulama kanıtları
-mock_cvs/                   Beş farklı CV şablonu ve geçersiz örnekler
-scripts/                    Fixture üretimi ve canlı kabul testi
-tests/                      Birim ve entegrasyon testleri
-main.py                     Long-polling giriş noktası
-```
+## Results
 
-## Kurulum
+Recorded runs with five synthetic CVs, each passing the acceptance script:
 
-Önkoşullar: Python 3.13 veya 3.14, BotFather token'ı ve çalışan bir LLM sunucusu.
+| Model | Runtime | Five-CV batch |
+| --- | --- | --- |
+| `qwen2.5:7b` | Ollama, Apple M2, 16 GB | 991 s |
+| `google/gemma-4-e4b` | LM Studio, Apple M2, 16 GB | 1,564 s |
+| Same acceptance test after the evidence verifier was added | Remote GPU | 180 s |
+
+These runs check structure, evidence and ranking on a small synthetic set. They are not a measure of hiring accuracy. Full log, including failures and fixes: [docs/VALIDATION.md](docs/VALIDATION.md) (Turkish).
+
+<p>
+  <img src="docs/images/demo-batch-json-1.png" alt="Five CVs sent to the bot and the start of the Top-3 JSON reply" width="380">
+  <img src="docs/images/demo-batch-json-2.png" alt="The rest of the Top-3 JSON reply" width="380">
+</p>
+
+## Run locally
+
+Requires Python 3.13 or 3.14, a Telegram bot token from BotFather and a local model server.
 
 ```bash
-git clone https://github.com/semihbugrasezer/sisoft-project.git
-cd sisoft-project
-python3 -m venv .venv
-source .venv/bin/activate
+git clone https://github.com/semihbugrasezer/cv-screening-bot.git
+cd cv-screening-bot
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
+cp .env.example .env          # set TELEGRAM_BOT_TOKEN
 ollama pull qwen2.5:7b
 python main.py
 ```
 
-`.env` içinde `TELEGRAM_BOT_TOKEN` değerini tanımlayın. Varsayılan backend
-`Ollama + qwen2.5:7b`'dir. LM Studio için:
+LM Studio and vLLM work through the same OpenAI-compatible adapter; see [.env.example](.env.example). vLLM has not been tested live.
 
-```dotenv
-LLM_BACKEND=openai_compatible
-LLM_BASE_URL=http://localhost:1234
-LLM_MODEL=google/gemma-4-e4b
+Commands: `/criteria`, `/criteria_show`, `/batch`, `/analyze`, `/cancel`, `/reset`.
+
+## Code layout
+
+```text
+app/domain/          Schemas, errors, LLM port, evidence checks, scoring
+app/application/     Chat, criteria and CV use cases
+app/infrastructure/  Ollama and OpenAI-compatible clients, PDF, SQLite
+app/presentation/    Telegram router, handlers, formatting
 ```
 
-vLLM aynı `/v1/chat/completions` adaptörünü kullanır. LM Studio gerçek kriter,
-tekli CV ve 5-CV akışlarıyla doğrulanmıştır; vLLM bu Apple Silicon ortamında
-canlı çalıştırılmamıştır. Tüm ayarlar açıklamalarıyla [.env.example](.env.example)
-içindedir.
-
-## Kullanım
-
-1. Bota kriterleri doğal dille yazın:  
-   `React tecrübesi, temiz kod ve uzaktan çalışma uyumuna göre değerlendir.`
-2. Tek PDF gönderin; bot ayrıntılı Markdown raporu döndürür.
-3. 2–5 PDF'yi albüm olarak gönderin; bot Top-3 JSON döndürür.
-4. Tek tek yükleme için `/batch`, PDF'ler ve ardından `/analyze` kullanın.
-5. `/criteria_show`, `/cancel` ve `/reset` yardımcı komutlardır.
-
-## Doğrulama
+Tests use fake LLM clients and run in CI on Python 3.13 and 3.14, with Ruff and mypy:
 
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest -q
-ruff check app main.py tests scripts
-mypy app main.py
 ```
 
-Gerçek LLM kabul testi PDF'deki kriter, tekli rapor ve Top-3 senaryosunu çalıştırır:
+## Limitations
 
-```bash
-python scripts/validate_assignment.py
-python scripts/validate_assignment.py --full
-```
+- No OCR: scanned PDFs without a text layer are rejected.
+- A five-CV batch took roughly 8 to 27 minutes on a laptop.
+- Demo-grade data handling: SQLite is not encrypted, and the bot has no access control or rate limiting. Do not use it with real applicants' data as it is. See [SECURITY.md](SECURITY.md) (Turkish).
+- It supports a human reviewer and should not make hiring decisions on its own.
 
-CI bu kapıları Python 3.13 ve 3.14 için çalıştırır. Tarihli Ollama, LM Studio ve
-Telegram sonuçları [Canlı Doğrulama](docs/VALIDATION.md) belgesindedir.
+## Documentation (Turkish)
 
-## Demo
-
-Gerçek Telegram + Ollama ile üretilen 5-CV Top-3 çıktısı:
-
-<p>
-  <img src="docs/images/demo-batch-json-1.png" alt="Top-3 JSON ilk bölüm" width="420">
-  <img src="docs/images/demo-batch-json-2.png" alt="Top-3 JSON devamı" width="420">
-</p>
-
-## Dokümantasyon
-
-- [Mimari](docs/ARCHITECTURE.md) — katmanlar, async model ve tasarım kararları
-- [LLM Hattı](docs/LLM_PIPELINE.md) — prompt rolleri, şemalar ve grounding
-- [Gereksinim İzlenebilirliği](docs/REQUIREMENTS_TRACEABILITY.md) — PDF → kod → test
-- [Canlı Doğrulama](docs/VALIDATION.md) — otomatik ve gerçek-model kanıtları
-- [AI Destekli Geliştirme](docs/AI_ASSISTED_DEVELOPMENT.md) — araç kullanımı ve insan denetimi
-- [Güvenlik](SECURITY.md) — veri yaşam döngüsü ve üretim sınırları
-
-## Sınırlamalar
-
-- Görsel-tabanlı PDF'ler için OCR yoktur; okunabilir metin bulunmazsa belge reddedilir.
-- Yerel model hızı donanıma bağlıdır; bu makinede 5-CV koşuları yaklaşık 8–27 dakika sürer.
-- Çok uzun CV metni context güvenliği için kırpılır ve kullanıcı bilgilendirilir.
-- SQLite kalıcılığı demo amaçlıdır; gerçek aday verileri için şifreli depolama ve
-  erişim kontrolü gerekir. Ayrıntılar [SECURITY.md](SECURITY.md) içindedir.
+[Architecture](docs/ARCHITECTURE.md) · [LLM pipeline](docs/LLM_PIPELINE.md) · [Requirements to code and tests](docs/REQUIREMENTS_TRACEABILITY.md) · [Validation log](docs/VALIDATION.md) · [AI-assisted development](docs/AI_ASSISTED_DEVELOPMENT.md)

@@ -7,7 +7,7 @@ dışı bırakılmış ve aşağıda açıkça listelenmiştir.
 ## Güvenlik Açığı Bildirimi
 
 Güvenlik açıklarını **public issue olarak açmayın**. Bunun yerine
-[GitHub Private Vulnerability Reporting](https://github.com/semihbugrasezer/sisoft-project/security/advisories/new)
+[GitHub Private Vulnerability Reporting](https://github.com/semihbugrasezer/cv-screening-bot/security/advisories/new)
 üzerinden özel bildirim gönderin.
 
 Bildirimde şunları belirtin: etkilenen bileşen, yeniden üretme adımları,

@@ -62,7 +62,7 @@ def load_config() -> Config:
         # openai_compatible backend'i için isteğe bağlı — LM Studio/vLLM lokal
         # kurulumda genelde gerekmez, uzak/korumalı bir uç için kullanılabilir.
         llm_api_key=os.getenv("LLM_API_KEY") or None,
-        db_path=os.getenv("DB_PATH", "sisoft.db"),
+        db_path=os.getenv("DB_PATH", "cv_screening_bot.db"),
         llm_timeout=float(os.getenv("LLM_TIMEOUT", "1200")),
         # Sohbet mesajları ve bunları içerebilecek rolling summary açılışta bu
         # yaştan sonra silinir. 0 veya negatif değer temizliği devre dışı bırakır.
